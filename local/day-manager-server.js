@@ -2,10 +2,16 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createStarterState, TASK_COLORS, toLocalDateStr } from './public/js/tracker.mjs';
+import {
+  createStarterState,
+  sanitizeState,
+  sanitizeTask,
+  toLocalDateStr
+} from '../public/js/tracker.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -42,74 +48,12 @@ async function readJsonBody(req) {
   return JSON.parse(raw);
 }
 
-function sanitizeTask(input, fallbackIndex = 0) {
-  const title = typeof input.title === 'string' ? input.title.trim() : '';
-  if (!title) {
-    throw new Error('Task title is required');
-  }
-  const scheduleType = ['daily', 'weekdays', 'specific_date'].includes(input.scheduleType)
-    ? input.scheduleType
-    : 'daily';
-  const today = toLocalDateStr();
-  const startDate =
-    typeof input.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.startDate)
-      ? input.startDate
-      : today;
-  const specificDate =
-    scheduleType === 'specific_date'
-      ? (typeof input.specificDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.specificDate)
-          ? input.specificDate
-          : startDate)
-      : null;
-  const daysOfWeek =
-    scheduleType === 'weekdays' && Array.isArray(input.daysOfWeek)
-      ? [...new Set(input.daysOfWeek.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))]
-      : [0, 1, 2, 3, 4, 5, 6];
-
-  if (scheduleType === 'weekdays' && daysOfWeek.length === 0) {
-    throw new Error('Select at least one weekday');
-  }
-
-  return {
-    id:
-      typeof input.id === 'string' && input.id.trim()
-        ? input.id.trim()
-        : `task_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    title: title.slice(0, 80),
-    category: typeof input.category === 'string' && input.category.trim() ? input.category.trim().slice(0, 32) : 'General',
-    color:
-      typeof input.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(input.color)
-        ? input.color
-        : TASK_COLORS[fallbackIndex % TASK_COLORS.length],
-    scheduleType,
-    daysOfWeek,
-    specificDate,
-    startDate
-  };
-}
-
-function sanitizeState(raw) {
-  const tasks = Array.isArray(raw?.tasks)
-    ? raw.tasks.map((t, i) => sanitizeTask(t, i))
-    : [];
-  const validTaskIds = new Set(tasks.map((t) => t.id));
-  const completions = {};
-  if (raw?.completions && typeof raw.completions === 'object') {
-    for (const [dateStr, ids] of Object.entries(raw.completions)) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !Array.isArray(ids)) continue;
-      const cleaned = [...new Set(ids.filter((id) => typeof id === 'string' && validTaskIds.has(id)))];
-      if (cleaned.length > 0) completions[dateStr] = cleaned;
-    }
-  }
-  return { tasks, completions };
-}
-
 /**
  * Creates a Day Manager HTTP server instance with persistent JSON storage.
  */
 export function createAppServer({
-  dataFile = path.join(__dirname, 'data', 'day-manager.json'),
-  publicDir = path.join(__dirname, 'public')
+  dataFile = path.join(ROOT_DIR, 'data', 'day-manager.json'),
+  publicDir = path.join(ROOT_DIR, 'public')
 } = {}) {
   let writeLock = Promise.resolve();
 
@@ -262,7 +206,6 @@ export function createAppServer({
         return sendJson(res, 200, { state: saved });
       }
 
-      // Static file serving
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         return sendJson(res, 405, { error: 'Method not allowed' });
       }
