@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Day Manager — Daily Continuity &amp; Progress Tracker</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 11l3 3L22 4" />
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+            </svg>
+          </div>
+          <div>
+            <h1>Day Manager</h1>
+            <p class="brand-sub">Daily Tasks &amp; Continuity Analytics</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div id="todayBadge" class="status-pill">Today: 0/0</div>
+          <div id="streakBadge" class="status-pill status-pill-accent">Streak: 0d</div>
+          <button id="openAddTaskBtn" type="button" class="btn btn-primary btn-sm">+ New Task</button>
+          <button id="exportBtn" type="button" class="btn btn-ghost btn-sm" title="Export tasks &amp; history as JSON">Export</button>
+          <label class="btn btn-ghost btn-sm file-btn" title="Import JSON backup">
+            Import
+            <input id="importInput" type="file" accept="application/json" hidden />
+          </label>
+          <button id="clearDataBtn" type="button" class="btn btn-ghost btn-sm" title="Start blank or load sample tasks">Reset</button>
+          <button id="themeToggle" type="button" class="btn btn-icon" aria-label="Toggle dark mode" title="Toggle theme">
+            <span id="themeIcon">☾</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- LEFT COLUMN: Daily Checklist & Task Mastery -->
+      <aside class="sidebar">
+        <section class="card checklist-card" aria-labelledby="checklistHeading">
+          <div class="card-header">
+            <div>
+              <h2 id="checklistHeading">Daily Checklist</h2>
+              <p class="card-sub">Tick tasks completed for the chosen date</p>
+            </div>
+            <div class="header-mini-actions">
+              <button id="jumpTodayBtn" type="button" class="btn btn-soft btn-xs">Today</button>
+              <button id="markAllDoneBtn" type="button" class="btn btn-ghost btn-xs" title="Mark all tasks done for this date">All Done</button>
+            </div>
+          </div>
+
+          <div class="date-nav">
+            <button id="prevDateBtn" type="button" class="btn btn-icon" aria-label="Previous day">&lsaquo;</button>
+            <div class="date-center">
+              <span id="selectedDateLabel" class="date-label">Loading...</span>
+              <input id="selectedDateInput" type="date" class="date-picker-input" aria-label="Choose date" />
+            </div>
+            <button id="nextDateBtn" type="button" class="btn btn-icon" aria-label="Next day">&rsaquo;</button>
+          </div>
+
+          <div class="daily-hero-box">
+            <div id="dailyRingHost" class="daily-ring-host"></div>
+            <div class="daily-hero-meta">
+              <strong id="dailyProgressText">0 of 0 completed</strong>
+              <span id="dailyStatusCaption" class="daily-status-caption">Ready to check off today's plan</span>
+              <div class="progress-track">
+                <div id="dailyProgressBar" class="progress-fill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Add Daily Task -->
+          <form id="quickAddForm" class="quick-add-form">
+            <input
+              id="quickAddInput"
+              type="text"
+              placeholder="Quick add daily task (e.g., Physics)..."
+              maxlength="80"
+              aria-label="Quick add daily task"
+            />
+            <button type="submit" class="btn btn-soft btn-sm">Add</button>
+            <button id="openCustomTaskBtn" type="button" class="btn btn-ghost btn-sm" title="Schedule weekdays, specific date, or color">Options</button>
+          </form>
+
+          <div id="dailyTaskList" class="task-checklist" role="list"></div>
+        </section>
+
+        <!-- Configured Tasks & Mastery Overview -->
+        <section class="card manage-tasks-card" aria-labelledby="allTasksHeading">
+          <div class="card-header">
+            <div>
+              <h2 id="allTasksHeading">Your Tasks &amp; Subjects</h2>
+              <p class="card-sub">Click any item to focus graphs on that subject</p>
+            </div>
+            <button id="sidebarAddBtn" type="button" class="btn btn-soft btn-xs">+ Add</button>
+          </div>
+          <div id="configuredTasksList" class="configured-list"></div>
+        </section>
+      </aside>
+
+      <!-- RIGHT COLUMN: Analytics (KPIs, Pie Charts, Trend Bar Chart & Table Graphs) -->
+      <section class="analytics-pane" aria-label="Progress and Consistency Analytics">
+        <!-- Scope & Timeframe Header -->
+        <div class="card hero-controls-card">
+          <div class="hero-top-row">
+            <div>
+              <span class="eyebrow">Progress &amp; Continuity Overview</span>
+              <h2 id="analyticsScopeTitle" class="hero-title">All Tasks · Weekly Overview</h2>
+            </div>
+
+            <div class="timeframe-controls">
+              <div class="segmented period-tabs" id="periodTabs" role="tablist" aria-label="Consistency timeframe">
+                <button type="button" class="seg-btn is-active" data-period="week" role="tab">Weekly</button>
+                <button type="button" class="seg-btn" data-period="month" role="tab">Monthly</button>
+                <button type="button" class="seg-btn" data-period="year" role="tab">Yearly</button>
+              </div>
+
+              <div class="period-nav">
+                <button id="prevPeriodBtn" type="button" class="btn btn-icon" aria-label="Previous period">&lsaquo;</button>
+                <span id="periodRangeLabel" class="period-label">—</span>
+                <button id="nextPeriodBtn" type="button" class="btn btn-icon" aria-label="Next period">&rsaquo;</button>
+                <button id="currentPeriodBtn" type="button" class="btn btn-soft btn-xs">Current</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="filter-row">
+            <span class="filter-label">Focus:</span>
+            <div id="taskFilterPills" class="pill-strip" role="tablist" aria-label="Filter by task"></div>
+          </div>
+
+          <div id="insightsStrip" class="insights-strip"></div>
+        </div>
+
+        <!-- KPI Strip -->
+        <div class="kpi-grid">
+          <article class="card kpi-card kpi-accent-indigo">
+            <div class="kpi-head">
+              <span class="kpi-title">Consistency Rate</span>
+              <span class="kpi-icon" aria-hidden="true">◎</span>
+            </div>
+            <strong id="kpiRate" class="kpi-value">0%</strong>
+            <span id="kpiRateSub" class="kpi-sub">0 done of 0 scheduled</span>
+          </article>
+
+          <article class="card kpi-card kpi-accent-emerald">
+            <div class="kpi-head">
+              <span class="kpi-title">Completed / Missed</span>
+              <span class="kpi-icon" aria-hidden="true">✓</span>
+            </div>
+            <strong id="kpiCounts" class="kpi-value">0 / 0</strong>
+            <span id="kpiUpcomingSub" class="kpi-sub">0 upcoming</span>
+          </article>
+
+          <article class="card kpi-card kpi-accent-amber">
+            <div class="kpi-head">
+              <span class="kpi-title">Current Streak</span>
+              <span class="kpi-icon" aria-hidden="true">★</span>
+            </div>
+            <strong id="kpiStreak" class="kpi-value">0 days</strong>
+            <span id="kpiBestStreak" class="kpi-sub">Best streak: 0 days</span>
+          </article>
+
+          <article class="card kpi-card kpi-accent-sky">
+            <div class="kpi-head">
+              <span class="kpi-title">Perfect Days</span>
+              <span class="kpi-icon" aria-hidden="true">◆</span>
+            </div>
+            <strong id="kpiPerfect" class="kpi-value">0</strong>
+            <span id="kpiActiveDays" class="kpi-sub">0 active days in period</span>
+          </article>
+        </div>
+
+        <!-- Pie Charts Row -->
+        <div class="charts-grid">
+          <article class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h3>Continuity Pie Chart</h3>
+                <p id="continuityPieSub" class="card-sub">Completed vs missed scheduled tasks</p>
+              </div>
+            </div>
+            <div id="continuityPieContainer" class="pie-host"></div>
+          </article>
+
+          <article class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h3 id="secondaryPieTitle">Task Distribution Pie Chart</h3>
+                <p id="secondaryPieSub" class="card-sub">Completed share across your tasks</p>
+              </div>
+            </div>
+            <div id="secondaryPieContainer" class="pie-host"></div>
+          </article>
+        </div>
+
+        <!-- Continuity Trend Bar Graph -->
+        <article class="card trend-card">
+          <div class="card-header">
+            <div>
+              <h3 id="trendChartTitle">Weekly Continuity Trend</h3>
+              <p id="trendChartSub" class="card-sub">Daily completion rate across the selected week</p>
+            </div>
+          </div>
+          <div id="trendChartContainer" class="trend-host"></div>
+        </article>
+
+        <!-- Consistency Table Graph -->
+        <article class="card table-graph-card">
+          <div class="card-header table-graph-header">
+            <div>
+              <h3 id="tableGraphTitle">Weekly Consistency Table Graph</h3>
+              <p id="tableGraphSub" class="card-sub">Click any past or today cell to tick/untick directly</p>
+            </div>
+            <div class="table-header-tools">
+              <div id="monthViewToggle" class="segmented segmented-sm hidden">
+                <button type="button" class="seg-btn is-active" data-month-view="matrix">Matrix Table</button>
+                <button type="button" class="seg-btn" data-month-view="calendar">Calendar Grid</button>
+              </div>
+              <div class="legend-inline">
+                <span class="legend-chip"><i class="dot dot-done"></i> Done</span>
+                <span class="legend-chip"><i class="dot dot-missed"></i> Missed</span>
+                <span class="legend-chip"><i class="dot dot-upcoming"></i> Upcoming</span>
+                <span class="legend-chip"><i class="dot dot-unscheduled"></i> Off</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="tableGraphContainer" class="table-graph-body"></div>
+        </article>
+      </section>
+    </main>
+
+    <!-- Add / Edit Task Modal -->
+    <div id="taskModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="taskFormHeading">
+      <div class="modal-card modal-card-lg">
+        <div class="modal-head">
+          <div>
+            <h3 id="taskFormHeading">Add Task / Subject</h3>
+            <p class="card-sub">Schedule for every day, selected weekdays, or a single date</p>
+          </div>
+          <button id="closeTaskModalBtn" type="button" class="btn btn-icon" aria-label="Close modal">&times;</button>
+        </div>
+
+        <form id="taskForm" class="task-form">
+          <input type="hidden" id="editingTaskId" value="" />
+
+          <div class="field">
+            <label for="taskTitleInput">Task or Subject Name</label>
+            <input
+              id="taskTitleInput"
+              type="text"
+              placeholder="e.g., English, Maths, Reading, Workout"
+              maxlength="80"
+              required
+            />
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="taskCategoryInput">Category</label>
+              <input id="taskCategoryInput" type="text" placeholder="Study" value="Study" maxlength="32" />
+            </div>
+            <div class="field">
+              <label>Color Tag</label>
+              <div id="colorPicker" class="color-swatches" role="radiogroup" aria-label="Task color"></div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Repeat Schedule</label>
+            <div class="segmented" id="scheduleTypeGroup">
+              <button type="button" class="seg-btn is-active" data-schedule="daily">Every Day</button>
+              <button type="button" class="seg-btn" data-schedule="weekdays">Weekdays</button>
+              <button type="button" class="seg-btn" data-schedule="specific_date">One Date</button>
+            </div>
+          </div>
+
+          <div id="weekdaysField" class="field hidden">
+            <label>Select Days of Week</label>
+            <div id="weekdayCheckboxes" class="weekday-pills"></div>
+          </div>
+
+          <div id="startDateField" class="field">
+            <div class="field-label-row">
+              <label for="taskStartDateInput">Start Tracking From</label>
+              <div class="quick-date-links">
+                <button type="button" class="link-btn" data-start-preset="today">Today</button>
+                <button type="button" class="link-btn" data-start-preset="week">Start of Week</button>
+                <button type="button" class="link-btn" data-start-preset="month">Start of Month</button>
+                <button type="button" class="link-btn" data-start-preset="year">Start of Year</button>
+              </div>
+            </div>
+            <input id="taskStartDateInput" type="date" required />
+          </div>
+
+          <div id="specificDateField" class="field hidden">
+            <label for="taskSpecificDateInput">Target Date</label>
+            <input id="taskSpecificDateInput" type="date" />
+          </div>
+
+          <div class="modal-footer-row">
+            <button id="cancelEditBtn" type="button" class="btn btn-ghost">Cancel</button>
+            <button id="submitTaskBtn" type="submit" class="btn btn-primary">Add Task</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Reset / Demo Choice Modal -->
+    <div id="resetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+      <div class="modal-card">
+        <h3 id="resetModalTitle">Reset Workspace Data</h3>
+        <p class="modal-copy">Choose whether to start completely blank with zero tasks, or restore the English &amp; Maths starter example.</p>
+        <div class="modal-actions">
+          <button id="resetEmptyBtn" type="button" class="btn btn-danger">Clear Everything (Blank)</button>
+          <button id="resetStarterBtn" type="button" class="btn btn-primary">Load English &amp; Maths Example</button>
+          <button id="resetCancelBtn" type="button" class="btn btn-ghost">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/js/app.mjs"></script>
+  </body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "day-manager",
+  "version": "1.0.0",
+  "description": "Daily task and habit consistency tracker with weekly, monthly, and yearly pie charts and table graphs.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/*.test.mjs"
+  }
+}
