@@ -13,6 +13,14 @@ A daily task and habit consistency tracker with interactive **Pie Charts**, **Co
   - **Weekly Matrix Table**, **Monthly Day Matrix + Calendar Grid**, and **Yearly 12-Month Table + 365-Day Continuity Heatmap**
 - **Local Persistence & Backups**: Stores data in `data/day-manager.json` via the Node.js HTTP server, with JSON Export/Import and Dark/Light theme support.
 
+## Deploy on Vercel
+
+This repository includes `vercel.json` configured to serve `public/` directly with automatic browser `localStorage` persistence (plus JSON Export/Import backups):
+
+1. Import `https://github.com/aryy005/Day-Manager` in [Vercel](https://vercel.com/new).
+2. Keep the default settings (Framework Preset: **Other**, Output Directory: `public` from `vercel.json`).
+3. Click **Deploy**.
+
 ## Running Locally
 
 Requires **Node.js 18+**.

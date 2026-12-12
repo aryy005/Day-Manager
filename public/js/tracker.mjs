@@ -799,3 +799,136 @@ export function createStarterState(todayDate = toLocalDateStr()) {
 
   return { tasks, completions };
 }
+
+/**
+ * Validates and normalizes a single task object.
+ */
+export function sanitizeTask(input, fallbackIndex = 0, today = toLocalDateStr()) {
+  const title = typeof input?.title === 'string' ? input.title.trim() : '';
+  if (!title) {
+    throw new Error('Task title is required');
+  }
+  const scheduleType = ['daily', 'weekdays', 'specific_date'].includes(input.scheduleType)
+    ? input.scheduleType
+    : 'daily';
+  const startDate =
+    typeof input.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.startDate)
+      ? input.startDate
+      : today;
+  const specificDate =
+    scheduleType === 'specific_date'
+      ? (typeof input.specificDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.specificDate)
+          ? input.specificDate
+          : startDate)
+      : null;
+  const daysOfWeek =
+    scheduleType === 'weekdays' && Array.isArray(input.daysOfWeek)
+      ? [...new Set(input.daysOfWeek.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))]
+      : [0, 1, 2, 3, 4, 5, 6];
+
+  if (scheduleType === 'weekdays' && daysOfWeek.length === 0) {
+    throw new Error('Select at least one weekday');
+  }
+
+  return {
+    id:
+      typeof input.id === 'string' && input.id.trim()
+        ? input.id.trim()
+        : `task_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    title: title.slice(0, 80),
+    category:
+      typeof input.category === 'string' && input.category.trim()
+        ? input.category.trim().slice(0, 32)
+        : 'General',
+    color:
+      typeof input.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(input.color)
+        ? input.color
+        : TASK_COLORS[fallbackIndex % TASK_COLORS.length],
+    scheduleType,
+    daysOfWeek,
+    specificDate,
+    startDate
+  };
+}
+
+/**
+ * Validates and normalizes a full { tasks, completions } state object.
+ */
+export function sanitizeState(raw, today = toLocalDateStr()) {
+  const tasks = Array.isArray(raw?.tasks)
+    ? raw.tasks.map((t, i) => sanitizeTask(t, i, today))
+    : [];
+  const validTaskIds = new Set(tasks.map((t) => t.id));
+  const completions = {};
+  if (raw?.completions && typeof raw.completions === 'object') {
+    for (const [dateStr, ids] of Object.entries(raw.completions)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !Array.isArray(ids)) continue;
+      const cleaned = [...new Set(ids.filter((id) => typeof id === 'string' && validTaskIds.has(id)))];
+      if (cleaned.length > 0) completions[dateStr] = cleaned;
+    }
+  }
+  return { tasks, completions };
+}
+
+export function applyTaskCreate(state, payload, today = toLocalDateStr()) {
+  const created = sanitizeTask(payload, state.tasks.length, today);
+  return {
+    task: created,
+    state: {
+      tasks: [...state.tasks, created],
+      completions: { ...state.completions }
+    }
+  };
+}
+
+export function applyTaskUpdate(state, taskId, payload, today = toLocalDateStr()) {
+  const idx = state.tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) throw new Error('Task not found');
+  const updated = sanitizeTask({ ...state.tasks[idx], ...payload, id: taskId }, idx, today);
+  const tasks = [...state.tasks];
+  tasks[idx] = updated;
+  return {
+    task: updated,
+    state: {
+      tasks,
+      completions: { ...state.completions }
+    }
+  };
+}
+
+export function applyTaskDelete(state, taskId) {
+  if (!state.tasks.some((t) => t.id === taskId)) {
+    throw new Error('Task not found');
+  }
+  const tasks = state.tasks.filter((t) => t.id !== taskId);
+  const completions = {};
+  for (const [d, ids] of Object.entries(state.completions || {})) {
+    const filtered = ids.filter((id) => id !== taskId);
+    if (filtered.length > 0) completions[d] = filtered;
+  }
+  return { tasks, completions };
+}
+
+export function applyToggleCompletion(state, dateStr, taskId, completed) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '') || typeof taskId !== 'string') {
+    throw new Error('Invalid date or taskId');
+  }
+  if (!state.tasks.some((t) => t.id === taskId)) {
+    throw new Error('Task not found');
+  }
+  const completions = { ...state.completions };
+  const currentList = Array.isArray(completions[dateStr]) ? [...completions[dateStr]] : [];
+  const hasIt = currentList.includes(taskId);
+  const shouldComplete = typeof completed === 'boolean' ? completed : !hasIt;
+
+  if (shouldComplete && !hasIt) {
+    currentList.push(taskId);
+  } else if (!shouldComplete && hasIt) {
+    currentList.splice(currentList.indexOf(taskId), 1);
+  }
+
+  if (currentList.length > 0) completions[dateStr] = currentList;
+  else delete completions[dateStr];
+
+  return { tasks: state.tasks, completions };
+}

@@ -4,6 +4,10 @@ import {
   WEEKDAY_MONDAY_FIRST,
   WEEKDAY_SHORT,
   addDays,
+  applyTaskCreate,
+  applyTaskDelete,
+  applyTaskUpdate,
+  applyToggleCompletion,
   computeAnalytics,
   createStarterState,
   formatDisplayDate,
@@ -13,6 +17,7 @@ import {
   getWeekRange,
   getYearRange,
   isTaskCompletedOnDate,
+  sanitizeState,
   shiftAnchorDate,
   toLocalDateStr
 } from './tracker.mjs';
@@ -24,6 +29,7 @@ const THEME_KEY = 'day_manager_theme';
 const appState = {
   tasks: [],
   completions: {},
+  storageMode: 'local', // 'server' | 'local'
   todayDate: toLocalDateStr(),
   selectedDate: toLocalDateStr(),
   period: 'week', // 'week' | 'month' | 'year'
@@ -80,21 +86,34 @@ async function apiRequest(url, options = {}) {
 
 async function loadInitialState() {
   try {
-    const data = await apiRequest('/api/state');
-    appState.tasks = Array.isArray(data.tasks) ? data.tasks : [];
-    appState.completions = data.completions || {};
+    const res = await fetch('/api/state', { headers: { Accept: 'application/json' } });
+    const ct = res.headers.get('content-type') || '';
+    if (!res.ok || !ct.includes('application/json')) {
+      throw new Error('Static environment');
+    }
+    const data = await res.json();
+    const clean = sanitizeState(data, appState.todayDate);
+    appState.tasks = clean.tasks;
+    appState.completions = clean.completions;
+    appState.storageMode = 'server';
     saveLocalCache();
   } catch {
+    appState.storageMode = 'local';
     const cached = localStorage.getItem(STORAGE_KEY);
     if (cached) {
-      const parsed = JSON.parse(cached);
-      appState.tasks = parsed.tasks || [];
-      appState.completions = parsed.completions || {};
-    } else {
-      const starter = createStarterState(appState.todayDate);
-      appState.tasks = starter.tasks;
-      appState.completions = starter.completions;
+      try {
+        const clean = sanitizeState(JSON.parse(cached), appState.todayDate);
+        appState.tasks = clean.tasks;
+        appState.completions = clean.completions;
+        return;
+      } catch {
+        // Fall through to starter state
+      }
     }
+    const starter = createStarterState(appState.todayDate);
+    appState.tasks = starter.tasks;
+    appState.completions = starter.completions;
+    saveLocalCache();
   }
 }
 
@@ -102,19 +121,18 @@ async function toggleCompletion(taskId, dateStr) {
   const currentDone = isTaskCompletedOnDate(appState.completions, taskId, dateStr);
   const nextDone = !currentDone;
 
-  const list = Array.isArray(appState.completions[dateStr]) ? [...appState.completions[dateStr]] : [];
-  if (nextDone && !list.includes(taskId)) list.push(taskId);
-  if (!nextDone) {
-    const idx = list.indexOf(taskId);
-    if (idx !== -1) list.splice(idx, 1);
-  }
-  if (list.length > 0) {
-    appState.completions[dateStr] = list;
-  } else {
-    delete appState.completions[dateStr];
-  }
+  const next = applyToggleCompletion(
+    { tasks: appState.tasks, completions: appState.completions },
+    dateStr,
+    taskId,
+    nextDone
+  );
+  appState.tasks = next.tasks;
+  appState.completions = next.completions;
   saveLocalCache();
   renderAll();
+
+  if (appState.storageMode !== 'server') return;
 
   try {
     const res = await apiRequest('/api/toggle', {
@@ -127,8 +145,8 @@ async function toggleCompletion(taskId, dateStr) {
       saveLocalCache();
       renderAll();
     }
-  } catch (err) {
-    showToast(`Saved locally (${err.message})`);
+  } catch {
+    appState.storageMode = 'local';
   }
 }
 
@@ -191,12 +209,28 @@ function startEditingTask(task) {
 }
 
 async function createTaskFromPayload(payload) {
-  const res = await apiRequest('/api/tasks', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  });
-  appState.tasks = res.state.tasks;
-  appState.completions = res.state.completions;
+  if (appState.storageMode === 'server') {
+    try {
+      const res = await apiRequest('/api/tasks', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      appState.tasks = res.state.tasks;
+      appState.completions = res.state.completions;
+      saveLocalCache();
+      renderAll();
+      return;
+    } catch {
+      appState.storageMode = 'local';
+    }
+  }
+  const { state } = applyTaskCreate(
+    { tasks: appState.tasks, completions: appState.completions },
+    payload,
+    appState.todayDate
+  );
+  appState.tasks = state.tasks;
+  appState.completions = state.completions;
   saveLocalCache();
   renderAll();
 }
@@ -247,12 +281,35 @@ async function handleTaskFormSubmit(event) {
 
   try {
     if (appState.editingTaskId) {
-      const res = await apiRequest(`/api/tasks/${encodeURIComponent(appState.editingTaskId)}`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload)
-      });
-      appState.tasks = res.state.tasks;
-      appState.completions = res.state.completions;
+      if (appState.storageMode === 'server') {
+        try {
+          const res = await apiRequest(`/api/tasks/${encodeURIComponent(appState.editingTaskId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload)
+          });
+          appState.tasks = res.state.tasks;
+          appState.completions = res.state.completions;
+        } catch {
+          appState.storageMode = 'local';
+          const { state } = applyTaskUpdate(
+            { tasks: appState.tasks, completions: appState.completions },
+            appState.editingTaskId,
+            payload,
+            appState.todayDate
+          );
+          appState.tasks = state.tasks;
+          appState.completions = state.completions;
+        }
+      } else {
+        const { state } = applyTaskUpdate(
+          { tasks: appState.tasks, completions: appState.completions },
+          appState.editingTaskId,
+          payload,
+          appState.todayDate
+        );
+        appState.tasks = state.tasks;
+        appState.completions = state.completions;
+      }
       saveLocalCache();
       closeTaskModal();
       renderAll();
@@ -269,11 +326,30 @@ async function handleTaskFormSubmit(event) {
 
 async function deleteTask(task) {
   try {
-    const res = await apiRequest(`/api/tasks/${encodeURIComponent(task.id)}`, {
-      method: 'DELETE'
-    });
-    appState.tasks = res.state.tasks;
-    appState.completions = res.state.completions;
+    if (appState.storageMode === 'server') {
+      try {
+        const res = await apiRequest(`/api/tasks/${encodeURIComponent(task.id)}`, {
+          method: 'DELETE'
+        });
+        appState.tasks = res.state.tasks;
+        appState.completions = res.state.completions;
+      } catch {
+        appState.storageMode = 'local';
+        const next = applyTaskDelete(
+          { tasks: appState.tasks, completions: appState.completions },
+          task.id
+        );
+        appState.tasks = next.tasks;
+        appState.completions = next.completions;
+      }
+    } else {
+      const next = applyTaskDelete(
+        { tasks: appState.tasks, completions: appState.completions },
+        task.id
+      );
+      appState.tasks = next.tasks;
+      appState.completions = next.completions;
+    }
     if (appState.selectedTaskId === task.id) {
       appState.selectedTaskId = 'all';
     }
@@ -1231,10 +1307,17 @@ function bindEvents() {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      const saved = await apiRequest('/api/state', {
-        method: 'PUT',
-        body: JSON.stringify(parsed)
-      });
+      let saved = sanitizeState(parsed, appState.todayDate);
+      if (appState.storageMode === 'server') {
+        try {
+          saved = await apiRequest('/api/state', {
+            method: 'PUT',
+            body: JSON.stringify(saved)
+          });
+        } catch {
+          appState.storageMode = 'local';
+        }
+      }
       appState.tasks = saved.tasks;
       appState.completions = saved.completions;
       appState.selectedTaskId = 'all';
@@ -1260,12 +1343,21 @@ function bindEvents() {
 
   const performReset = async (mode) => {
     try {
-      const res = await apiRequest('/api/reset', {
-        method: 'POST',
-        body: JSON.stringify({ mode })
-      });
-      appState.tasks = res.state.tasks;
-      appState.completions = res.state.completions;
+      let nextState =
+        mode === 'empty' ? { tasks: [], completions: {} } : createStarterState(appState.todayDate);
+      if (appState.storageMode === 'server') {
+        try {
+          const res = await apiRequest('/api/reset', {
+            method: 'POST',
+            body: JSON.stringify({ mode })
+          });
+          nextState = res.state;
+        } catch {
+          appState.storageMode = 'local';
+        }
+      }
+      appState.tasks = nextState.tasks;
+      appState.completions = nextState.completions;
       appState.selectedTaskId = 'all';
       closeTaskModal();
       saveLocalCache();

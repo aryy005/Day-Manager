@@ -2,6 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addDays,
+  applyTaskCreate,
+  applyTaskDelete,
+  applyTaskUpdate,
+  applyToggleCompletion,
   computeAnalytics,
   computeStreaks,
   getMonthRange,
@@ -9,6 +13,7 @@ import {
   getWeekRange,
   getYearRange,
   isTaskScheduledOnDate,
+  sanitizeState,
   shiftAnchorDate
 } from '../public/js/tracker.mjs';
 
@@ -172,5 +177,38 @@ describe('Task scheduling and analytics', () => {
     );
     assert.equal(afterTodayTick.currentStreak, 6);
     assert.equal(afterTodayTick.bestStreak, 6);
+  });
+});
+
+describe('Local-mode state mutations (Vercel static mode)', () => {
+  it('creates, updates, toggles, deletes, and sanitizes state cleanly', () => {
+    let state = { tasks: [], completions: {} };
+
+    const created = applyTaskCreate(
+      state,
+      { title: 'English', category: 'Study', scheduleType: 'daily', startDate: '2026-12-12' },
+      '2026-12-12'
+    );
+    state = created.state;
+    assert.equal(state.tasks.length, 1);
+    assert.equal(created.task.title, 'English');
+
+    state = applyToggleCompletion(state, '2026-12-12', created.task.id, true);
+    assert.deepEqual(state.completions['2026-12-12'], [created.task.id]);
+
+    const updated = applyTaskUpdate(state, created.task.id, { title: 'English Grammar' }, '2026-12-12');
+    state = updated.state;
+    assert.equal(state.tasks[0].title, 'English Grammar');
+
+    // Sanitize strips unknown taskIds from completions
+    const sanitized = sanitizeState(
+      { tasks: state.tasks, completions: { '2026-12-12': [created.task.id, 'ghost_id'] } },
+      '2026-12-12'
+    );
+    assert.deepEqual(sanitized.completions['2026-12-12'], [created.task.id]);
+
+    state = applyTaskDelete(state, created.task.id);
+    assert.equal(state.tasks.length, 0);
+    assert.deepEqual(state.completions, {});
   });
 });
